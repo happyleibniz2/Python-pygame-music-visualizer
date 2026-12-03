@@ -1,0 +1,136 @@
+{
+  "name": "Neon Orbit",
+  "audio": {
+    "bar_count": 144,
+    "fft_size": 2048,
+    "smoothing": 0.82,
+    "low_hz": 35,
+    "high_hz": 17500,
+    "beat_sensitivity": 1.5
+  },
+  "background": {
+    "mode": "cover_blur",
+    "color_a": "#030510",
+    "color_b": "#091C35",
+    "color_c": "#30205C",
+    "use_palette": true,
+    "cover_alpha": 0.48,
+    "dim": 0.55,
+    "vignette": 0.58
+  },
+  "elements": [
+    {
+      "type": "cover",
+      "position": [0.5, 0.46],
+      "shape": "circle",
+      "radius": 0.145,
+      "spin": 0.12,
+      "beat_scale": 0.075,
+      "border": 0.022,
+      "border_color": "accent"
+    },
+    {
+      "type": "bars",
+      "position": [0.5, 0.46],
+      "blend": "add",
+      "path": {
+        "shape": "circle",
+        "radius": 0.225,
+        "spin": 2.0
+      },
+      "segments": [
+        {
+          "renderer": "round",
+          "color_from": "#00E5FF",
+          "color_to": "#FF3DF0",
+          "width": 0.0042,
+          "height": 0.23,
+          "min_height": 0.002,
+          "mirror": true,
+          "roundness": 1.0,
+          "peak_dots": true,
+          "opacity": 0.94
+        }
+      ]
+    },
+    {
+      "type": "particles",
+      "position": [0.5, 0.46],
+      "count": 320,
+      "burst": 8,
+      "burst_beat": 30,
+      "ambient": 4,
+      "speed": [0.10, 0.34],
+      "life": [0.7, 2.0],
+      "size": [0.002, 0.006],
+      "drag": 1.4,
+      "use_palette": true,
+      "opacity": 0.8
+    },
+    {
+      "type": "text",
+      "text": "{title}",
+      "position": [0.055, 0.075],
+      "size": 0.032,
+      "font": "display",
+      "color": "#F2FAFF",
+      "shadow": true
+    },
+    {
+      "type": "text",
+      "text": "{artist}",
+      "position": [0.057, 0.12],
+      "size": 0.019,
+      "font": "body",
+      "color": "accent",
+      "opacity": 0.85
+    },
+    {
+      "type": "text",
+      "text": "{position}",
+      "position": [0.945, 0.08],
+      "align": "right",
+      "size": 0.015,
+      "font": "mono",
+      "color": "#B7C9DB",
+      "opacity": 0.8
+    }
+  ],
+  "effects": [
+    {
+      "type": "color",
+      "enabled": true,
+      "saturation": 1.12,
+      "contrast": 1.06,
+      "brightness": 1.0,
+      "vignette": 0.08
+    },
+    {
+      "type": "blur",
+      "enabled": false,
+      "amount": 2.0,
+      "mix": 0.10
+    },
+    {
+      "type": "motion_blur",
+      "enabled": true,
+      "decay": 0.78,
+      "zoom": 0.0015,
+      "shake_influence": 0.35
+    },
+    {
+      "type": "rgb_split",
+      "enabled": true,
+      "amount": 0.0018,
+      "reactive": 1.0,
+      "angle": 0
+    },
+    {
+      "type": "bloom",
+      "enabled": true,
+      "threshold": 0.58,
+      "intensity": 0.55,
+      "radius": 1.2
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "name": "Minimal Mono",
+  "audio": {
+    "bar_count": 96,
+    "fft_size": 2048,
+    "smoothing": 0.88,
+    "low_hz": 45,
+    "high_hz": 15000,
+    "beat_sensitivity": 1.65
+  },
+  "background": {
+    "mode": "gradient",
+    "color_a": "#050505",
+    "color_b": "#111111",
+    "color_c": "#383838",
+    "use_palette": false,
+    "vignette": 0.68
+  },
+  "elements": [
+    {
+      "type": "cover",
+      "position": [0.5, 0.43],
+      "shape": "rounded",
+      "corner": 0.08,
+      "radius": 0.14,
+      "beat_scale": 0.025,
+      "border": 0.01,
+      "border_color": "#DDDDDD",
+      "tint": "#C8C8C8",
+      "opacity": 0.9
+    },
+    {
+      "type": "bars",
+      "position": [0.5, 0.64],
+      "blend": "alpha",
+      "path": {
+        "shape": "line",
+        "span": 0.66,
+        "wave": 0.0
+      },
+      "segments": [
+        {
+          "renderer": "round",
+          "color_from": "#FAFAFA",
+          "color_to": "#8A8A8A",
+          "width": 0.003,
+          "height": 0.17,
+          "min_height": 0.0015,
+          "mirror": true,
+          "roundness": 1.0,
+          "peak_dots": false,
+          "opacity": 0.88
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "{title}",
+      "position": [0.5, 0.10],
+      "align": "center",
+      "size": 0.027,
+      "font": "body",
+      "color": "#EEEEEE"
+    },
+    {
+      "type": "text",
+      "text": "{artist}    {time} / {duration}",
+      "position": [0.5, 0.145],
+      "align": "center",
+      "size": 0.014,
+      "font": "mono",
+      "color": "#888888"
+    }
+  ],
+  "effects": [
+    {
+      "type": "color",
+      "enabled": true,
+      "saturation": 0.0,
+      "contrast": 1.05,
+      "brightness": 0.96,
+      "vignette": 0.18
+    },
+    {
+      "type": "blur",
+      "enabled": false,
+      "amount": 2.0,
+      "mix": 0.08
+    },
+    {
+      "type": "bloom",
+      "enabled": false,
+      "threshold": 0.72,
+      "intensity": 0.18,
+      "radius": 0.8
+    }
+  ]
+}

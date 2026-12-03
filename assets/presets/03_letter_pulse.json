@@ -1,0 +1,119 @@
+{
+  "name": "Letter Pulse",
+  "audio": {
+    "bar_count": 160,
+    "fft_size": 4096,
+    "smoothing": 0.86,
+    "low_hz": 35,
+    "high_hz": 15000,
+    "beat_sensitivity": 1.4
+  },
+  "background": {
+    "mode": "cover_blur",
+    "color_a": "#0E0209",
+    "color_b": "#2E071E",
+    "color_c": "#7D174F",
+    "use_palette": true,
+    "cover_alpha": 0.36,
+    "dim": 0.65,
+    "vignette": 0.64
+  },
+  "elements": [
+    {
+      "type": "cover",
+      "position": [0.5, 0.46],
+      "shape": "circle",
+      "radius": 0.095,
+      "spin": -0.08,
+      "beat_scale": 0.12,
+      "border": 0.025,
+      "border_color": "accent",
+      "opacity": 0.80
+    },
+    {
+      "type": "bars",
+      "position": [0.5, 0.46],
+      "blend": "add",
+      "path": {
+        "shape": "letter",
+        "radius": 0.255
+      },
+      "segments": [
+        {
+          "renderer": "sharp",
+          "color_from": "#FF9E00",
+          "color_to": "#FF0A78",
+          "width": 0.0036,
+          "height": 0.19,
+          "mirror": true,
+          "taper": 0.05,
+          "peak_dots": true,
+          "opacity": 0.95
+        }
+      ]
+    },
+    {
+      "type": "particles",
+      "position": [0.5, 0.46],
+      "count": 420,
+      "burst": 12,
+      "burst_beat": 42,
+      "ambient": 2,
+      "speed": [0.14, 0.42],
+      "life": [0.6, 1.8],
+      "size": [0.0018, 0.005],
+      "drag": 1.8,
+      "color": "#FF5B9D",
+      "use_palette": true,
+      "opacity": 0.82
+    },
+    {
+      "type": "text",
+      "text": "{title}",
+      "position": [0.5, 0.085],
+      "align": "center",
+      "size": 0.037,
+      "font": "script",
+      "color": "#FFF1F7"
+    },
+    {
+      "type": "text",
+      "text": "{artist}",
+      "position": [0.5, 0.14],
+      "align": "center",
+      "size": 0.017,
+      "font": "body",
+      "color": "#FFB1D2"
+    }
+  ],
+  "effects": [
+    {
+      "type": "color",
+      "enabled": true,
+      "saturation": 1.18,
+      "contrast": 1.08,
+      "vignette": 0.10
+    },
+    {
+      "type": "motion_blur",
+      "enabled": true,
+      "decay": 0.84,
+      "zoom": 0.002,
+      "shake_influence": 0.45
+    },
+    {
+      "type": "rgb_split",
+      "enabled": true,
+      "amount": 0.0022,
+      "reactive": 1.2,
+      "angle": 20
+    },
+    {
+      "type": "bloom",
+      "enabled": true,
+      "threshold": 0.52,
+      "intensity": 0.62,
+      "radius": 1.25
+    }
+  ]
+}

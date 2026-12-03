@@ -1,0 +1,108 @@
+{
+  "name": "Spectrum Line",
+  "audio": {
+    "bar_count": 128,
+    "fft_size": 2048,
+    "smoothing": 0.76,
+    "low_hz": 40,
+    "high_hz": 16000,
+    "beat_sensitivity": 1.35
+  },
+  "background": {
+    "mode": "gradient",
+    "color_a": "#050810",
+    "color_b": "#0A2230",
+    "color_c": "#00A5B5",
+    "use_palette": true,
+    "vignette": 0.48
+  },
+  "elements": [
+    {
+      "type": "cover",
+      "position": [0.5, 0.40],
+      "shape": "rounded",
+      "corner": 0.18,
+      "radius": 0.135,
+      "beat_scale": 0.04,
+      "border": 0.016,
+      "border_color": "#8CF7FF",
+      "opacity": 0.96
+    },
+    {
+      "type": "bars",
+      "position": [0.5, 0.64],
+      "blend": "add",
+      "path": {
+        "shape": "line",
+        "span": 0.82,
+        "wave": 0.012,
+        "waves": 2.0,
+        "wave_speed": 1.4
+      },
+      "segments": [
+        {
+          "renderer": "bars",
+          "color_from": "#00F5D4",
+          "color_to": "#00BBF9",
+          "width": 0.0035,
+          "height": 0.22,
+          "min_height": 0.002,
+          "mirror": true,
+          "opacity": 0.72,
+          "peak_dots": true
+        },
+        {
+          "renderer": "line",
+          "color_from": "#F8F32B",
+          "color_to": "#00F5D4",
+          "width": 0.002,
+          "height": 0.23,
+          "height_multiplier": 1.02,
+          "mirror": false,
+          "opacity": 0.95
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "{title}",
+      "position": [0.5, 0.09],
+      "align": "center",
+      "size": 0.03,
+      "font": "display",
+      "color": "#E9FEFF"
+    },
+    {
+      "type": "text",
+      "text": "{artist}  •  {position}",
+      "position": [0.5, 0.135],
+      "align": "center",
+      "size": 0.015,
+      "font": "mono",
+      "color": "#8CCBD3"
+    }
+  ],
+  "effects": [
+    {
+      "type": "color",
+      "enabled": true,
+      "saturation": 1.06,
+      "contrast": 1.08,
+      "vignette": 0.12
+    },
+    {
+      "type": "rgb_split",
+      "enabled": false,
+      "amount": 0.0015,
+      "reactive": 0.7,
+      "angle": 90
+    },
+    {
+      "type": "bloom",
+      "enabled": true,
+      "threshold": 0.62,
+      "intensity": 0.38,
+      "radius": 0.9
+    }
+  ]
+}

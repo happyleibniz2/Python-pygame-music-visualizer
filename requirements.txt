@@ -1,0 +1,12 @@
+pygame>=2.6
+PyOpenGL>=3.1
+numpy>=1.26
+
+# Recommended: embedded tags and cover art. The app falls back to generated art without it.
+mutagen>=1.47
+
+# Optional: faster off-thread decoding at the source sample rate.
+# soundfile>=0.12
+
+# Tests only:
+# pytest>=8

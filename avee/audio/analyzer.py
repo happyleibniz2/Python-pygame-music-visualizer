@@ -1,4 +1,10 @@
-"""Pure numpy audio analysis: log spectrum, smoothing, peaks, and beats."""
+"""Pure numpy audio analysis: log spectrum, smoothing, peaks, and beats.
+
+The DSP pipeline is a direct port of the original single-file visualizer's
+DFT: Hann-windowed rfft -> mean over log-spaced band bins -> per-frame peak
+normalization, followed by fast-attack/linear-release bar smoothing, peak
+hold/fall, and spectral-flux beat detection.
+"""
 
 from __future__ import annotations
 
@@ -6,8 +12,6 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
-
-from avee.util.mathx import exp_alpha
 
 
 @dataclass(slots=True)
@@ -39,12 +43,19 @@ class AnalyzerConfig:
     high_hz: float = 17500.0
     smoothing: float = 0.82
     peak_hold: float = 0.28
-    peak_fall: float = 0.85
+    peak_fall: float = 1.0
     beat_sensitivity: float = 1.5
-    beat_refractory: float = 0.12
-    db_range: float = 65.0
-    output_multiplier: float = 1.35
-    a_weight: float = 0.0
+
+
+# Constants from the original visualizer's DFT / beat pipeline.
+_NORMALIZER_FLOOR = 1e-4
+_FLUX_HISTORY = 46
+_FLUX_WARMUP = 6
+_BEAT_FLOOR = 0.02
+_BEAT_SMOOTH_ATTACK = 0.34
+_BEAT_SMOOTH_GAIN = 0.66
+_BEAT_SMOOTH_DECAY = 0.88
+_BAR_FALL_BASE = 2.4
 
 
 class SpectrumAnalyzer:
@@ -63,7 +74,6 @@ class SpectrumAnalyzer:
         self.beat_strength = 0.0
         self.beat_phase = 0.0
         self.time = 0.0
-        self.last_beat_time = -100.0
         self.frame = AudioFrame(
             bars=self.smooth_bars,
             raw_bars=np.zeros(n, dtype=np.float32),
@@ -73,7 +83,7 @@ class SpectrumAnalyzer:
     def _make_tables(self) -> None:
         cfg = self.config
         cfg.fft_size = int(2 ** round(math.log2(max(256, cfg.fft_size))))
-        self.window = np.hanning(cfg.fft_size).astype(np.float32)
+        self.window = np.hanning(cfg.fft_size)
         self.fft_size = cfg.fft_size
         edges = np.logspace(
             math.log10(max(1.0, cfg.low_hz)),
@@ -91,9 +101,6 @@ class SpectrumAnalyzer:
         self.bin_hi = np.searchsorted(freqs, self.edges[1:])
         self.bin_lo = np.clip(self.bin_lo, 0, len(freqs) - 1)
         self.bin_hi = np.clip(self.bin_hi, 0, len(freqs))
-        centers = np.sqrt(self.edges[:-1] * self.edges[1:])
-        # Mild, optional high-frequency tilt; 0 disables it.
-        self.frequency_weight = np.clip((centers / 1000.0) ** self.config.a_weight, 0.05, 4.0)
 
     def set_track(self, mono_pcm: np.ndarray | None, sample_rate: int | None = None) -> None:
         if mono_pcm is not None:
@@ -111,7 +118,6 @@ class SpectrumAnalyzer:
         self.flux_history.clear()
         self.energy = 0.0
         self.beat_strength = 0.0
-        self.last_beat_time = -100.0
 
     def _chunk(self, position: float) -> np.ndarray:
         size = self.fft_size
@@ -131,57 +137,46 @@ class SpectrumAnalyzer:
     def _levels(self, chunk: np.ndarray) -> tuple[np.ndarray, float]:
         cfg = self.config
         rms = float(np.sqrt(np.mean(chunk.astype(np.float64) ** 2))) if len(chunk) else 0.0
-        spectrum = np.abs(np.fft.rfft(chunk * self.window)).astype(np.float32)
-        spectrum /= max(1.0, self.fft_size * 0.5)
-        values = np.empty(cfg.bar_count, dtype=np.float32)
+        fft_raw = np.abs(np.fft.rfft(chunk * self.window))
+        bin_count = len(fft_raw)
+        levels = np.zeros(cfg.bar_count, dtype=np.float32)
         for i in range(cfg.bar_count):
             lo = int(self.bin_lo[i])
             hi = int(self.bin_hi[i])
             if hi > lo:
-                values[i] = float(np.mean(spectrum[lo:hi]))
-            else:
-                values[i] = float(spectrum[min(lo, len(spectrum) - 1)])
-        values *= self.frequency_weight
-        db = 20.0 * np.log10(values + 1e-7)
-        levels = np.clip((db + cfg.db_range) / cfg.db_range, 0.0, 1.0)
-        levels = np.power(levels, 1.12) * cfg.output_multiplier
-        return np.clip(levels, 0.0, 1.0).astype(np.float32), rms
+                levels[i] = float(np.mean(fft_raw[lo:min(hi, bin_count)]))
+            elif lo < bin_count:
+                levels[i] = float(fft_raw[lo])
+        max_v = float(np.max(levels)) if len(levels) else 0.0
+        if max_v > _NORMALIZER_FLOOR:
+            levels /= max_v
+        return levels, rms
 
     def _detect_beat(self, levels: np.ndarray, dt: float) -> bool:
         cfg = self.config
-        bass_count = max(4, cfg.bar_count // 4)
-        delta = np.maximum(levels[:bass_count] - self.prev_levels[:bass_count], 0.0)
-        flux = float(np.sum(delta) / bass_count)
+        flux = float(np.sum(np.maximum(levels - self.prev_levels, 0.0)))
         self.prev_levels[:] = levels
         self.flux_history.append(flux)
-        if len(self.flux_history) > 48:
+        if len(self.flux_history) > _FLUX_HISTORY:
             self.flux_history.pop(0)
-        beat = False
-        if len(self.flux_history) > 8:
-            history = np.asarray(self.flux_history[:-1], dtype=np.float32)
-            mean = float(np.mean(history))
-            std = float(np.std(history))
-            threshold = max(0.012, mean + cfg.beat_sensitivity * std)
-            if flux > threshold and self.time - self.last_beat_time >= cfg.beat_refractory:
-                beat = True
-                self.last_beat_time = self.time
-                strength = (flux - mean) / (4.0 * std + 0.025)
-                self.beat_strength = max(self.beat_strength, min(1.0, max(0.25, strength)))
-        if not beat:
-            self.beat_strength *= math.exp(-5.5 * dt)
+        avg_flux = float(np.mean(self.flux_history[:-1])) if len(self.flux_history) > _FLUX_WARMUP else 0.0
+        if avg_flux > 1e-6 and flux > max(_BEAT_FLOOR, avg_flux * cfg.beat_sensitivity):
+            self.beat_strength = (
+                self.beat_strength * _BEAT_SMOOTH_ATTACK
+                + min(flux / (avg_flux * 2.0), 1.0) * _BEAT_SMOOTH_GAIN
+            )
+            beat = True
+        else:
+            self.beat_strength *= _BEAT_SMOOTH_DECAY
+            beat = False
         self.beat_phase = (self.beat_phase + dt * 2.0) % 1.0
         return beat
 
     def _demo_levels(self, position: float) -> np.ndarray:
-        n = self.config.bar_count
-        xs = np.linspace(0.0, 1.0, n, dtype=np.float32)
+        xs = np.linspace(0.0, 1.0, self.config.bar_count, dtype=np.float32)
         phase = position * 2.0
-        values = (
-            np.maximum(0.0, np.sin(xs * 9.0 + phase)) * 0.35
-            + np.maximum(0.0, np.sin(xs * 31.0 - phase * 1.7)) * 0.18
-            + np.maximum(0.0, np.sin(xs * 4.0 - phase * 0.7)) * 0.12
-        )
-        return np.clip(values, 0.0, 1.0).astype(np.float32)
+        values = np.maximum(0.0, np.sin(xs * 9.0 + phase) * 0.25 + np.sin(xs * 31.0 - phase * 1.7) * 0.18)
+        return values.astype(np.float32)
 
     def update(self, position: float, dt: float, playing: bool = True) -> AudioFrame:
         dt = min(0.1, max(1.0 / 1000.0, float(dt)))
@@ -196,40 +191,45 @@ class SpectrumAnalyzer:
             levels = np.zeros(self.config.bar_count, dtype=np.float32)
             rms = 0.0
             beat = False
-            self.beat_strength *= math.exp(-5.5 * dt)
+            self.beat_strength *= _BEAT_SMOOTH_DECAY
+            self.beat_phase = (self.beat_phase + dt * 2.0) % 1.0
             waveform = np.zeros(256, dtype=np.float32)
         else:
             levels = self._demo_levels(self.time)
             rms = 0.15 + 0.05 * math.sin(self.time * 1.7)
             beat = False
-            self.beat_strength *= math.exp(-3.0 * dt)
+            self.beat_strength *= _BEAT_SMOOTH_DECAY
+            self.beat_phase = (self.beat_phase + dt * 2.0) % 1.0
             waveform = np.sin(np.linspace(0, math.tau * 3, 256) + self.time * 2).astype(np.float32) * 0.4
 
         cfg = self.config
-        up = exp_alpha(32.0 - 10.0 * cfg.smoothing, dt)
-        down = exp_alpha(3.0 + 7.0 * cfg.smoothing, dt)
-        rising = levels > self.smooth_bars
-        alpha = np.where(rising, up, down).astype(np.float32)
-        self.smooth_bars += (levels - self.smooth_bars) * alpha
-        np.clip(self.smooth_bars, 0.0, 1.0, out=self.smooth_bars)
+        n = cfg.bar_count
 
-        new_peaks = self.smooth_bars > self.peak_bars
-        self.peak_bars[new_peaks] = self.smooth_bars[new_peaks]
-        self.peak_timer[new_peaks] = cfg.peak_hold
-        falling = ~new_peaks
-        self.peak_timer[falling] -= dt
-        drop = falling & (self.peak_timer <= 0.0)
-        self.peak_bars[drop] = np.maximum(
-            self.smooth_bars[drop],
-            np.maximum(0.0, self.peak_bars[drop] - cfg.peak_fall * dt),
-        )
+        # Energy follows the mean of the raw normalized spectrum.
+        self.energy = self.energy * 0.82 + float(np.mean(levels)) * 0.18
 
-        n = self.config.bar_count
+        raise_alpha = float(cfg.smoothing)
+        for i in range(n):
+            target = float(levels[i])
+            current = float(self.smooth_bars[i])
+            if target >= current:
+                current = current * (1.0 - raise_alpha) + target * raise_alpha
+            else:
+                current = max(0.0, current - (_BAR_FALL_BASE + i / n) * dt)
+            self.smooth_bars[i] = current
+
+            if current > self.peak_bars[i]:
+                self.peak_bars[i] = current
+                self.peak_timer[i] = cfg.peak_hold
+            elif self.peak_timer[i] > 0.0:
+                self.peak_timer[i] -= dt
+            else:
+                # Never let a falling peak drop below the bar it belongs to.
+                self.peak_bars[i] = max(current, self.peak_bars[i] - cfg.peak_fall * dt)
+
         bass = float(np.mean(self.smooth_bars[:max(1, n // 8)]))
         mid = float(np.mean(self.smooth_bars[n // 8:n // 2]))
         treble = float(np.mean(self.smooth_bars[n // 2:]))
-        target_energy = float(np.mean(self.smooth_bars))
-        self.energy += (target_energy - self.energy) * exp_alpha(4.0, dt)
 
         frame = self.frame
         frame.time = float(position)

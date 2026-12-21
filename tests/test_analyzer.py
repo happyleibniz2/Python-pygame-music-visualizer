@@ -32,6 +32,16 @@ def test_sine_peak_tracks_input_frequency(sine_pcm):
     assert np.all((frame.bars >= 0) & (frame.bars <= 1))
 
 
+def test_spectrum_uses_legacy_peak_normalization(sine_pcm):
+    analyzer = make_analyzer()
+    analyzer.set_track(sine_pcm(440), 16000)
+    for index in range(40):
+        frame = analyzer.update(index / 60, 1 / 60, True)
+    assert abs(float(np.max(frame.raw_bars)) - 1.0) < 1e-5
+    # A steady tone must stay pinned at the normalized peak (no float32 plateau flap).
+    assert float(np.max(frame.bars)) > 0.99
+
+
 def test_silence_is_zero_and_pause_decays(sine_pcm):
     analyzer = make_analyzer()
     analyzer.set_track(np.zeros(16000, dtype=np.float32), 16000)

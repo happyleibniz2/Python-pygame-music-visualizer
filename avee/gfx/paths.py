@@ -184,3 +184,257 @@ def sample_path(
     if shape == "vortex":
         return _vortex(cfg, count, width, height, time, center, radius)
     return _circle(cfg, count, width, height, time, center, radius)
+
+
+# ---------------------------------------------------------------------------
+# Vanilla Avee path samplers (top-left rect coordinates, Java semantics)
+# ---------------------------------------------------------------------------
+
+@dataclass(slots=True)
+class VanillaPath:
+    positions: np.ndarray  # (count, 2) top-left pixel coordinates
+    vectors: np.ndarray  # (count, 2) unit draw normal ("drawVec")
+    tangents: np.ndarray  # (count, 2) unit path tangent
+    path_length: float
+    preferred_count: int
+    last_indices: np.ndarray  # path index connected to previous point, -1 if none
+    next_indices: np.ndarray  # next connected point index, -1 if none
+
+    @property
+    def normals(self) -> np.ndarray:
+        return self.vectors
+
+
+VANILLA_PATH_NAMES = {
+    "circle": "Circle",
+    "line": "HorizontalLine",
+    "horizontalline": "HorizontalLine",
+    "horizontal_line": "HorizontalLine",
+    "polygon": "SidedPolygon",
+    "sidedpolygon": "SidedPolygon",
+    "sided_polygon": "SidedPolygon",
+    "letter": "Letter",
+    "vortex": "Vortex",
+}
+
+
+def vanilla_shape_name(cfg: dict) -> str:
+    """Resolve legacy lowercase shape names / explicit vanilla path names."""
+    explicit = cfg.get("vanilla_shape") or cfg.get("path_type") or cfg.get("type")
+    if isinstance(explicit, str) and explicit:
+        return VANILLA_PATH_NAMES.get(explicit.strip().lower(), explicit)
+    shape = str(cfg.get("shape", "Circle"))
+    return VANILLA_PATH_NAMES.get(shape.strip().lower(), shape)
+
+
+def _make_vanilla_path(
+    positions: np.ndarray,
+    vectors: np.ndarray,
+    tangents: np.ndarray,
+    path_length: float,
+    preferred_count: int,
+    last_indices: np.ndarray,
+) -> VanillaPath:
+    count = len(positions)
+    next_indices = np.full(count, -1, dtype=np.int32)
+    for i, last in enumerate(last_indices):
+        last_i = int(last)
+        if last_i >= 0:
+            next_indices[last_i % count] = i
+    lengths = np.linalg.norm(tangents, axis=1, keepdims=True)
+    tangents = tangents / np.maximum(lengths, 1e-8)
+    normals_len = np.linalg.norm(vectors, axis=1, keepdims=True)
+    vectors = vectors / np.maximum(normals_len, 1e-8)
+    return VanillaPath(
+        positions=positions.astype(np.float32),
+        vectors=vectors.astype(np.float32),
+        tangents=tangents.astype(np.float32),
+        path_length=float(path_length),
+        preferred_count=int(preferred_count),
+        last_indices=last_indices.astype(np.int32),
+        next_indices=next_indices,
+    )
+
+
+def _vanilla_circle(cfg: dict, count: int, rect) -> VanillaPath:
+    radius = float(cfg.get("radius", 1.0))
+    gap = float(cfg.get("gap", cfg.get("topGap", 0.0)))
+    i = np.arange(count, dtype=np.float64)
+    flip = bool(cfg.get("flip_input", False))
+    i3 = count - i if flip else i
+    frac = ((i3 / count) + 0.0) * (1.0 - gap) + gap * 0.5
+    d = frac * math.tau
+    nx = -np.sin(d)
+    ny = np.cos(d)
+    f3 = min(rect.w, rect.h) * 0.5 * radius
+    px = rect.cx - nx * f3
+    py = rect.cy - ny * f3
+    positions = np.stack([px, py], axis=1)
+    vectors = np.stack([nx, ny], axis=1)
+    tangents = np.stack([np.cos(d), np.sin(d)], axis=1)
+    last = (i.astype(np.int32) + count - 1) % count
+    length = min(rect.w, rect.h) * 0.5 * radius * math.tau * (1.0 - gap)
+    preferred = max(int(length / 18.0 + 0.5), 18)
+    return _make_vanilla_path(positions, vectors, tangents, length, preferred, last)
+
+
+def _vanilla_sided(cfg: dict, count: int, rect) -> VanillaPath:
+    radius = float(cfg.get("radius", 1.0))
+    sides = max(3, int(cfg.get("sides", 3)))
+    side_angle = math.tau / sides
+    i = np.arange(count, dtype=np.float64)
+    flip = bool(cfg.get("flip_input", False))
+    frac = (count - i if flip else i) / count
+    edge = np.floor(frac * sides).astype(np.int64)
+    local = (frac - edge / sides) / (1.0 / sides)
+    d = edge * side_angle
+    d3 = d + side_angle
+    d4 = (d + d3) * 0.5
+    p0x, p0y = -np.sin(d), np.cos(d)
+    p1x, p1y = -np.sin(d3), np.cos(d3)
+    vx, vy = -np.sin(d4), np.cos(d4)
+    qx = p0x + (p1x - p0x) * local
+    qy = p0y + (p1y - p0y) * local
+    f6 = min(rect.w, rect.h) * 0.5 * radius
+    px = rect.cx - qx * f6
+    py = rect.cy - qy * f6
+    positions = np.stack([px, py], axis=1)
+    vectors = np.stack([vx, vy], axis=1)
+    tangents = np.stack([p1x - p0x, p1y - p0y], axis=1)
+    last = (i.astype(np.int32) + count - 1) % count
+    length = side_angle * sides * radius * min(rect.w, rect.h) * 0.5
+    return _make_vanilla_path(positions, vectors, tangents, length, sides, last)
+
+
+def _vanilla_horizontal_line(cfg: dict, count: int, rect) -> VanillaPath:
+    width2 = rect.left + rect.w / count
+    spacing = max(1.0, round((rect.w - (rect.w / count) * 2.0) / count))
+    i = np.arange(count, dtype=np.float64)
+    flip = bool(cfg.get("flip_input", False))
+    i3 = count - i if flip else i
+    xs = (rect.w - count * spacing) * 0.5 + width2 + spacing * i3
+    ys = np.full(count, rect.cy, dtype=np.float64)
+    positions = np.stack([xs, ys], axis=1)
+    vectors = np.tile(np.array([0.0, 1.0], dtype=np.float64), (count, 1))
+    tangents = np.tile(np.array([1.0, 0.0], dtype=np.float64), (count, 1))
+    last = np.arange(count, dtype=np.int32) - 1
+    length = rect.w - (rect.w / count) * 2.0
+    return _make_vanilla_path(positions, vectors, tangents, length, 2, last)
+
+
+def _fallback_letter_outline(character: str) -> tuple[tuple[float, float], ...]:
+    # Simple diamond/block fallback for headless callers when pygame is absent.
+    return ((-0.6, -1.0), (0.6, -1.0), (1.0, 0.0), (0.6, 1.0), (-0.6, 1.0), (-1.0, 0.0))
+
+
+def _vanilla_letter(cfg: dict, count: int, rect, title: str = "A") -> VanillaPath:
+    radius = float(cfg.get("radius", 1.0))
+    clean = "".join(ch for ch in (str(cfg.get("letter") or title or "A")).upper() if ch.isalnum())
+    character = clean[0] if clean else "A"
+    try:
+        raw = _letter_outline(character)
+    except Exception:
+        raw = ()
+    if not raw:
+        raw = _fallback_letter_outline(character)
+    outline = np.asarray(raw, dtype=np.float64)
+    outline = _resample_closed(outline, count).astype(np.float64)
+    scale = min(rect.w, rect.h) * 0.5 * radius
+    positions = np.stack([rect.cx + outline[:, 0] * scale, rect.cy + outline[:, 1] * scale], axis=1)
+    center = np.array([rect.cx, rect.cy])
+    radial = positions - center
+    rlen = np.maximum(np.linalg.norm(radial, axis=1, keepdims=True), 1e-8)
+    vectors = radial / rlen
+    # tangent from neighboring samples
+    following = np.roll(positions, -1, axis=0)
+    previous = np.roll(positions, 1, axis=0)
+    tangents = following - previous
+    deltas = np.linalg.norm(np.diff(np.vstack([positions, positions[:1]]), axis=0), axis=1)
+    length = float(np.sum(deltas))
+    last = (np.arange(count, dtype=np.int32) + count - 1) % count
+    return _make_vanilla_path(positions, vectors, tangents, length, max(int(length / 18.0 + 0.5), 18), last)
+
+
+def _vanilla_vortex(cfg: dict, count: int, rect) -> VanillaPath:
+    turns = float(cfg.get("turns", 1.6))
+    inner = float(cfg.get("inner_radius", 0.25))
+    radius = float(cfg.get("radius", 1.0)) * min(rect.w, rect.h) * 0.5
+    t = np.linspace(0.0, 1.0, count, dtype=np.float64)
+    theta = turns * math.tau * t
+    r = radius * (inner + (1.0 - inner) * t)
+    positions = np.stack([rect.cx + np.sin(theta) * r, rect.cy - np.cos(theta) * r], axis=1)
+    vectors = np.stack([-np.sin(theta), np.cos(theta)], axis=1)
+    dr = radius * (1.0 - inner)
+    dtheta = turns * math.tau
+    tangents = np.stack([dr * np.cos(theta) - r * np.sin(theta) * dtheta, -dr * np.sin(theta) - r * np.cos(theta) * dtheta], axis=1)
+    curvy = turn_length = float(np.sum(np.linalg.norm(np.diff(positions, axis=0), axis=1)))
+    del turn_length
+    # keep path_length finite; use arc estimate
+    length = float(turns * math.pi * radius * (1.0 + inner))
+    last = (np.arange(count, dtype=np.int32) + count - 1) % count
+    return _make_vanilla_path(positions, vectors, tangents, length, max(int(curvy / 18.0 + 0.5), 18), last)
+
+
+def sample_vanilla_path(
+    path_cfg: dict,
+    count: int,
+    rect,
+    rotation_turns: float = 0.0,
+    pivot: tuple[float, float] | None = None,
+    flip_input: bool = False,
+    title: str = "A",
+) -> VanillaPath:
+    """Sample a vanilla Avee SegmentPath in top-left coordinates.
+
+    ``rect`` is a :class:`avee.gfx.layout.Rect` (or tuple x,y,w,h) in Java's
+    top-left coordinate system.  Rotation is applied exactly like
+    SegmentElement: points rotate around ``pivot`` while draw vectors rotate
+    around zero.
+    """
+    if not hasattr(rect, "w"):
+        from avee.gfx.layout import Rect
+
+        rect = Rect(*[float(v) for v in rect])
+    cfg = dict(path_cfg or {})
+    cfg["flip_input"] = bool(cfg.get("flip_input", False) or flip_input)
+    count = max(1, int(count))
+    name = vanilla_shape_name(cfg)
+    if name == "Circle":
+        path = _vanilla_circle(cfg, count, rect)
+    elif name in {"SidedPolygon", "Polygon"}:
+        path = _vanilla_sided(cfg, count, rect)
+    elif name in {"HorizontalLine", "Line"}:
+        path = _vanilla_horizontal_line(cfg, count, rect)
+    elif name == "Letter":
+        path = _vanilla_letter(cfg, count, rect, title)
+    elif name == "Vortex":
+        path = _vanilla_vortex(cfg, count, rect)
+    else:
+        # Unknown vanilla names fall back to a circle like SegmentPathFactory.
+        path = _vanilla_circle(cfg, count, rect)
+
+    turns = float(rotation_turns or 0.0)
+    if turns % 1.0:
+        angle = turns * math.tau
+        c, s = math.cos(angle), math.sin(angle)
+        if pivot is None:
+            pivot = (rect.cx, rect.cy)
+        dx = path.positions[:, 0] - pivot[0]
+        dy = path.positions[:, 1] - pivot[1]
+        positions = np.empty_like(path.positions)
+        positions[:, 0] = pivot[0] + dx * c - dy * s
+        positions[:, 1] = pivot[1] + dx * s + dy * c
+        vx = path.vectors[:, 0] * c - path.vectors[:, 1] * s
+        vy = path.vectors[:, 0] * s + path.vectors[:, 1] * c
+        tx = path.tangents[:, 0] * c - path.tangents[:, 1] * s
+        ty = path.tangents[:, 0] * s + path.tangents[:, 1] * c
+        path = VanillaPath(
+            positions=positions.astype(np.float32),
+            vectors=np.stack([vx, vy], axis=1).astype(np.float32),
+            tangents=np.stack([tx, ty], axis=1).astype(np.float32),
+            path_length=path.path_length,
+            preferred_count=path.preferred_count,
+            last_indices=path.last_indices,
+            next_indices=path.next_indices,
+        )
+    return path
